@@ -1,0 +1,10 @@
+=== SYMMETRIC mode, N = 4096, 500 steps ===
+[Rank 0] cores: 0 | threads: 1 | rows: 2048 (50%) | compute: 9.637 s | halo wait: 8.176 s
+[Rank 1] cores: 1 | threads: 1 | rows: 2048 (50%) | compute: 17.793 s | halo wait: 0.034 s
+Total execution time: 17.827 s
+Check against exact answer: max error 2.1e-12 -> PASS
+=== ASYMMETRIC mode, N = 4096, 500 steps ===
+[Rank 0] cores: 0 | threads: 1 | rows: 2867 (70%) | compute: 12.378 s | halo wait: 0.624 s
+[Rank 1] cores: 1 | threads: 1 | rows: 1229 (30%) | compute: 11.808 s | halo wait: 1.186 s
+Total execution time: 13.003 s
+Check against exact answer: max error 2.1e-12 -> PASS

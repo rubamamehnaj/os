@@ -1,0 +1,5 @@
+# Hostfile for running on two machines (one MPI rank on each).
+# Replace the names with your machines; they need passwordless SSH and the
+# program at the same path on both.
+pnode slots=1
+enode slots=1
