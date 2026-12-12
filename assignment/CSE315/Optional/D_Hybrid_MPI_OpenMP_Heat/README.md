@@ -4,6 +4,7 @@
 - `hybrid_heat_hpc.c`: the starter code, completed and split into functions, with comments above every function
 - `Makefile`: builds the program
 - `run_symmetric.sh` and `run_asymmetric.sh`: the two launch scripts (one machine, two CPU sets)
+- `choose_cores.sh`: used by the two launch scripts to choose and check the CPUs of each rank
 - `run_two_nodes.sh`: the launch script for two machines
 - `hosts.txt`: the MPI hostfile for two machines
 - `find_cores.sh`: topology inspection, to find the P-core and E-core CPU numbers
@@ -15,7 +16,7 @@
 - **I.1 Topology inspection with `lscpu -e` or `hwloc-ls`, to find the P-cores and E-cores.** `find_cores.sh` runs both. On a hybrid Intel CPU it also reads the P-core and E-core lists from `/sys/devices/cpu_core/cpus` and `/sys/devices/cpu_atom/cpus`.
 - **I.2 Cluster configuration: 2 nodes or VMs with passwordless SSH and Open MPI, or 2 separate CPU sets on one hybrid computer, with rank 0 only on P-cores and rank 1 only on E-cores.**
   - Two machines: `hosts.txt`, `run_two_nodes.sh`, and the SSH steps in "Running on two machines" below.
-  - One machine: `run_symmetric.sh` / `run_asymmetric.sh` pin each rank with `taskset`.
+  - One machine: `run_symmetric.sh` / `run_asymmetric.sh` pin each rank with `taskset`. `choose_cores.sh` picks the real P-cores and E-cores automatically on a hybrid Intel CPU.
 - **II. The 2D heat stencil (N = 4096, 500 iterations), with each cell set to the average of its 4 neighbours.** `updateGrid`, using OpenMP.
 - **Mode 1, symmetric:** a 50/50 row split and paired `MPI_Sendrecv` (`exchangeHaloSymmetric`).
 - **Mode 2, asymmetric:** a 70/30 compute-weighted split and directed `MPI_Send` / `MPI_Recv` with custom tags (`exchangeHaloAsymmetric`, `TAG_HALO_DOWN` and `TAG_HALO_UP`).
@@ -64,15 +65,28 @@ The two modes:
 
 ## How to compile and run (Linux)
 ```
-sudo apt install build-essential openmpi-bin libopenmpi-dev
+sudo apt update
+sudo apt install build-essential openmpi-bin libopenmpi-dev hwloc
 make
-lscpu -e                      # find which CPU numbers are P-cores and E-cores
-P_CORES=0-7 E_CORES=16-23 P_THREADS=8 E_THREADS=8 ./run_symmetric.sh
-P_CORES=0-7 E_CORES=16-23 P_THREADS=8 E_THREADS=8 ./run_asymmetric.sh
+./find_cores.sh               # shows which CPU numbers are P-cores and E-cores
+./run_symmetric.sh
+./run_asymmetric.sh
 ```
+**Which cores the ranks use.** The two scripts call `choose_cores.sh`, which decides like this:
+1. If you give `P_CORES` and `E_CORES`, those are used. They must be on the **same line** as the script, for example:
+   ```
+   P_CORES=0-7 E_CORES=16-23 P_THREADS=8 E_THREADS=8 ./run_symmetric.sh
+   ```
+   (Typed on a line of their own, they are not passed to the script.)
+2. Otherwise, on a hybrid Intel CPU, it uses the real P-cores and E-cores from `/sys/devices/cpu_core/cpus` and `/sys/devices/cpu_atom/cpus`.
+3. Otherwise it splits the CPUs into two halves: the first half goes to rank 0 and the second half to rank 1.
+
+Each rank gets one OpenMP thread per CPU, unless you set `P_THREADS` / `E_THREADS`. Before starting MPI, the script checks that the CPUs really exist. If they don't, it prints the CPUs you are allowed to use.
+
 How the pinning works:
 - `taskset -c <cores>` keeps a rank, and all its OpenMP threads, on those cores.
 - `--bind-to none` stops `mpirun` from moving them.
+- `--oversubscribe` lets `mpirun` start the 2 ranks even when Open MPI counts only one core. This happens, for example, on a cloud machine whose 2 CPUs are two hyper-threads of one core. Without it, `mpirun` stops with "All nodes which are allocated for this job are already filled".
 - On Intel 12th–14th gen laptops, `cat /sys/devices/cpu_core/cpus` lists the P-cores and `cat /sys/devices/cpu_atom/cpus` lists the E-cores.
 - To show the pinning live, run `htop` (turn on the CPU column), or `taskset -cp <pid>`.
 
@@ -120,29 +134,38 @@ THREAD CORE CPU%
 I tested `run_two_nodes.sh` on my single VM with a hostfile that lists `localhost slots=2`, so both ranks ran on the same machine. The run worked and passed the check.
 
 ## My benchmark
-My test machine is a 2-core cloud VM without real E-cores. To make CPU 1 act like a slow E-core, I pinned a busy program (`yes`) to CPU 1, so rank 1 only got about half of that core. Settings: rank 0 on CPU 0, rank 1 on CPU 1, 1 thread each, N = 4096, 500 steps.
+My test machine is a 2-core cloud VM without real E-cores. To make CPU 1 act like a slow E-core, I kept it busy with another program while the benchmark ran, so rank 1 only got about half of that core:
 ```
+taskset -c 1 yes > /dev/null &
+P_CORES=0 E_CORES=1 ./run_symmetric.sh
+P_CORES=0 E_CORES=1 ./run_asymmetric.sh
+kill %1
+```
+Settings: rank 0 on CPU 0, rank 1 on CPU 1, 1 thread each, N = 4096, 500 steps.
+```
+Rank 0 (P-cores): CPUs 0, 1 thread(s) | Rank 1 (E-cores): CPUs 1, 1 thread(s)
 === SYMMETRIC mode, N = 4096, 500 steps ===
-[Rank 0] cores: 0 | threads: 1 | rows: 2048 (50%) | compute: 9.637 s | halo wait: 8.176 s
-[Rank 1] cores: 1 | threads: 1 | rows: 2048 (50%) | compute: 17.793 s | halo wait: 0.034 s
-Total execution time: 17.827 s
+[Rank 0] cores: 0 | threads: 1 | rows: 2048 (50%) | compute: 10.645 s | halo wait: 8.223 s
+[Rank 1] cores: 1 | threads: 1 | rows: 2048 (50%) | compute: 18.847 s | halo wait: 0.035 s
+Total execution time: 18.882 s
 Check against exact answer: max error 2.1e-12 -> PASS
+Rank 0 (P-cores): CPUs 0, 1 thread(s) | Rank 1 (E-cores): CPUs 1, 1 thread(s)
 === ASYMMETRIC mode, N = 4096, 500 steps ===
-[Rank 0] cores: 0 | threads: 1 | rows: 2867 (70%) | compute: 12.378 s | halo wait: 0.624 s
-[Rank 1] cores: 1 | threads: 1 | rows: 1229 (30%) | compute: 11.808 s | halo wait: 1.186 s
-Total execution time: 13.003 s
+[Rank 0] cores: 0 | threads: 1 | rows: 2867 (70%) | compute: 13.057 s | halo wait: 0.572 s
+[Rank 1] cores: 1 | threads: 1 | rows: 1229 (30%) | compute: 10.978 s | halo wait: 2.649 s
+Total execution time: 13.630 s
 Check against exact answer: max error 2.1e-12 -> PASS
 ```
 
 | Mode | Rows P / E | Compute P / E (s) | Halo wait P / E (s) | Total (s) |
 |---|---|---|---|---|
-| Symmetric (`MPI_Sendrecv`) | 2048 / 2048 | 9.64 / 17.79 | **8.18** / 0.03 | 17.83 |
-| Asymmetric 70/30 (`Send` / `Recv`) | 2867 / 1229 | 12.38 / 11.81 | **0.62** / 1.19 | **13.00** |
+| Symmetric (`MPI_Sendrecv`) | 2048 / 2048 | 10.65 / 18.85 | **8.22** / 0.04 | 18.88 |
+| Asymmetric 70/30 (`Send` / `Recv`) | 2867 / 1229 | 13.06 / 10.98 | **0.57** / 2.65 | **13.63** |
 
-Both runs passed the exact-answer check. The asymmetric split was **1.37× faster (+37%)**, close to the +36% in the assignment's expected output.
+Both runs passed the exact-answer check. The asymmetric split was **1.39× faster (+38.5%)**, close to the +36% in the assignment's expected output.
 
 **Why.**
-- In the symmetric run the fast P-core rank finishes its half in 9.6 s, and then spends 8.2 s waiting for the slow rank at the halo exchanges.
+- In the symmetric run the fast P-core rank finishes its half in 10.6 s, and then spends 8.2 s waiting for the slow rank at the halo exchanges.
 - Giving the fast rank 70% of the rows makes both ranks finish their work at about the same time, so almost nobody waits.
 - On a real hybrid laptop the numbers will be different, but the pattern stays the same.
 

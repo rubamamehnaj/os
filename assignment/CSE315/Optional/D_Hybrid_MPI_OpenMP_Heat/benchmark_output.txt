@@ -1,10 +1,12 @@
+Rank 0 (P-cores): CPUs 0, 1 thread(s) | Rank 1 (E-cores): CPUs 1, 1 thread(s)
 === SYMMETRIC mode, N = 4096, 500 steps ===
-[Rank 0] cores: 0 | threads: 1 | rows: 2048 (50%) | compute: 9.637 s | halo wait: 8.176 s
-[Rank 1] cores: 1 | threads: 1 | rows: 2048 (50%) | compute: 17.793 s | halo wait: 0.034 s
-Total execution time: 17.827 s
+[Rank 0] cores: 0 | threads: 1 | rows: 2048 (50%) | compute: 10.645 s | halo wait: 8.223 s
+[Rank 1] cores: 1 | threads: 1 | rows: 2048 (50%) | compute: 18.847 s | halo wait: 0.035 s
+Total execution time: 18.882 s
 Check against exact answer: max error 2.1e-12 -> PASS
+Rank 0 (P-cores): CPUs 0, 1 thread(s) | Rank 1 (E-cores): CPUs 1, 1 thread(s)
 === ASYMMETRIC mode, N = 4096, 500 steps ===
-[Rank 0] cores: 0 | threads: 1 | rows: 2867 (70%) | compute: 12.378 s | halo wait: 0.624 s
-[Rank 1] cores: 1 | threads: 1 | rows: 1229 (30%) | compute: 11.808 s | halo wait: 1.186 s
-Total execution time: 13.003 s
+[Rank 0] cores: 0 | threads: 1 | rows: 2867 (70%) | compute: 13.057 s | halo wait: 0.572 s
+[Rank 1] cores: 1 | threads: 1 | rows: 1229 (30%) | compute: 10.978 s | halo wait: 2.649 s
+Total execution time: 13.630 s
 Check against exact answer: max error 2.1e-12 -> PASS
